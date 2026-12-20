@@ -1,5 +1,6 @@
-
 name: API Module Tests
+
+run-name: ${{ inputs.executionName }}
 
 on:
   workflow_dispatch:
@@ -11,8 +12,14 @@ on:
         options:
           - User Service
           - Product Service
-          - Order Service 
+          - Order Service
           - E2E Workflow
+
+      executionName:
+        description: 'Enter the GitHub Actions run name'
+        required: true
+        default: 'API Module Tests - Test Execution'
+        type: string
 
 jobs:
   api-tests:
