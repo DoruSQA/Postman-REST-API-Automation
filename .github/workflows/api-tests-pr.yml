@@ -4,7 +4,7 @@ name: API Tests - Pull Request
 on:
   pull_request:
     branches:
-      - main
+      - master
     types:
       - opened
       - synchronize
