@@ -11,7 +11,7 @@ on:
         options:
           - User Service
           - Product Service
-          - Order Service
+          - Order Service 
           - E2E Workflow
 
 jobs:
