@@ -1,12 +1,13 @@
-name: API Module Tests
 
-run-name: ${{ inputs.testSuite == 'Custom Test Case' && format('API Tests - {0}', inputs.customTestCase) || format('API Tests - {0}', inputs.testSuite) }}
+name: Postman API Tests
+
+run-name: ${{ inputs.executionName }}
 
 on:
   workflow_dispatch:
     inputs:
       testSuite:
-        description: 'Select the API test module to execute'
+        description: 'Select the service or test suite to execute'
         required: true
         default: User Service
         type: choice
@@ -19,13 +20,19 @@ on:
           - Custom Test Case
 
       customTestCase:
-        description: 'Enter the exact test case name (e.g. TC-1: Get all users)'
+        description: 'Enter the exact Postman request name (e.g. TC-01: Get all users)'
         required: false
+        type: string
+
+      executionName:
+        description: 'Enter the GitHub Actions run name'
+        required: true
+        default: 'Postman API - Test Execution'
         type: string
 
 jobs:
   api-tests:
-    name: Run API Tests
+    name: Run Postman API Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -36,7 +43,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: 20
           cache: npm
 
       - name: Install dependencies
@@ -51,7 +58,6 @@ jobs:
           case "$TEST_SUITE" in
             "User Service"|"Product Service"|"Order Service"|"E2E Workflow")
               echo "Executing module: $TEST_SUITE"
-
               node scripts/run-tests.js "$TEST_SUITE"
               ;;
 
@@ -65,7 +71,7 @@ jobs:
 
                 if [[ ! "$CUSTOM_TEST_CASE" =~ ^TC-[0-9]+:\ .+$ ]]; then
                   echo "Error: Invalid test case format."
-                  echo "Expected format: TC-1: Get all users"
+                  echo "Expected format: TC-01: Get all users"
                   exit 1
                 fi
 
@@ -77,148 +83,148 @@ jobs:
               export SELECTION
 
               node <<'NODE'
-              const newman = require("newman");
-              const fs = require("fs");
-              const path = require("path");
+const newman = require("newman");
+const fs = require("fs");
+const path = require("path");
 
-              const ROOT = path.resolve("E-Commerce REST API");
+const ROOT = path.resolve("E-Commerce REST API");
 
-              const COLLECTION = path.join(
-                  ROOT,
-                  "ShiftLeft-REST-API.postman_collection.json"
-              );
+const COLLECTION = path.join(
+    ROOT,
+    "ShiftLeft-REST-API.postman_collection.json"
+);
 
-              const ENVIRONMENT = path.join(
-                  ROOT,
-                  "QA env.postman_environment.json"
-              );
+const ENVIRONMENT = path.join(
+    ROOT,
+    "QA env.postman_environment.json"
+);
 
-              const REPORTS = path.resolve("reports");
-              const selection = process.env.SELECTION;
+const REPORTS = path.resolve("reports");
+const selection = process.env.SELECTION;
 
-              if (!fs.existsSync(COLLECTION)) {
-                  console.error("Error: Collection file not found.");
-                  process.exit(1);
-              }
+if (!fs.existsSync(COLLECTION)) {
+    console.error("Error: Collection file not found.");
+    process.exit(1);
+}
 
-              if (!fs.existsSync(ENVIRONMENT)) {
-                  console.error("Error: Environment file not found.");
-                  process.exit(1);
-              }
+if (!fs.existsSync(ENVIRONMENT)) {
+    console.error("Error: Environment file not found.");
+    process.exit(1);
+}
 
-              const collection = JSON.parse(
-                  fs.readFileSync(COLLECTION, "utf8")
-              );
+const collection = JSON.parse(
+    fs.readFileSync(COLLECTION, "utf8")
+);
 
-              function filterRequest(items, requestName, matches = []) {
-                  const filtered = [];
+function filterRequest(items, requestName, matches = []) {
+    const filtered = [];
 
-                  for (const item of items || []) {
-                      if (Array.isArray(item.item)) {
-                          const children = filterRequest(
-                              item.item,
-                              requestName,
-                              matches
-                          );
+    for (const item of items || []) {
+        if (Array.isArray(item.item)) {
+            const children = filterRequest(
+                item.item,
+                requestName,
+                matches
+            );
 
-                          if (children.length > 0) {
-                              filtered.push({
-                                  ...item,
-                                  item: children
-                              });
-                          }
-                      } else if (item.name === requestName) {
-                          matches.push(item);
-                          filtered.push(item);
-                      }
-                  }
+            if (children.length > 0) {
+                filtered.push({
+                    ...item,
+                    item: children
+                });
+            }
+        } else if (item.name === requestName) {
+            matches.push(item);
+            filtered.push(item);
+        }
+    }
 
-                  return filtered;
-              }
+    return filtered;
+}
 
-              let executionCollection = collection;
+let executionCollection = collection;
 
-              if (selection !== "All Tests") {
-                  const matches = [];
+if (selection !== "All Tests") {
+    const matches = [];
 
-                  const filteredItems = filterRequest(
-                      collection.item,
-                      selection,
-                      matches
-                  );
+    const filteredItems = filterRequest(
+        collection.item,
+        selection,
+        matches
+    );
 
-                  if (matches.length === 0) {
-                      console.error(
-                          `Error: Request "${selection}" was not found.`
-                      );
-                      process.exit(1);
-                  }
+    if (matches.length === 0) {
+        console.error(
+            `Error: Request "${selection}" was not found.`
+        );
+        process.exit(1);
+    }
 
-                  if (matches.length > 1) {
-                      console.error(
-                          `Error: Multiple requests found with name "${selection}".`
-                      );
-                      process.exit(1);
-                  }
+    if (matches.length > 1) {
+        console.error(
+            `Error: Multiple requests found with name "${selection}".`
+        );
+        process.exit(1);
+    }
 
-                  executionCollection = {
-                      ...collection,
-                      item: filteredItems
-                  };
-              }
+    executionCollection = {
+        ...collection,
+        item: filteredItems
+    };
+}
 
-              fs.mkdirSync(REPORTS, { recursive: true });
+fs.mkdirSync(REPORTS, { recursive: true });
 
-              const now = new Date();
+const now = new Date();
 
-              const timestamp = now.toISOString()
-                  .replace(/T/, "_")
-                  .replace(/:/g, "-")
-                  .replace(/\..+/, "");
+const timestamp = now.toISOString()
+    .replace(/T/, "_")
+    .replace(/:/g, "-")
+    .replace(/\..+/, "");
 
-              const safeName = selection.replace(
-                  /[<>:"/\\|?*\x00-\x1F]/g,
-                  "-"
-              );
+const safeName = selection.replace(
+    /[<>:"/\\|?*\x00-\x1F]/g,
+    "-"
+);
 
-              const reportPath = path.join(
-                  REPORTS,
-                  `${safeName}-${timestamp}.html`
-              );
+const reportPath = path.join(
+    REPORTS,
+    `${safeName}-${timestamp}.html`
+);
 
-              console.log(`Executing: ${selection}`);
-              console.log(`Report: ${reportPath}`);
+console.log(`Executing: ${selection}`);
+console.log(`Report: ${reportPath}`);
 
-              newman.run({
-                  collection: executionCollection,
-                  environment: ENVIRONMENT,
-                  reporters: ["cli", "htmlextra"],
-                  reporter: {
-                      htmlextra: {
-                          export: reportPath
-                      }
-                  }
-              }, (err, summary) => {
-                  if (err) {
-                      console.error("Newman execution error:", err);
-                      process.exitCode = 1;
-                      return;
-                  }
+newman.run({
+    collection: executionCollection,
+    environment: ENVIRONMENT,
+    reporters: ["cli", "htmlextra"],
+    reporter: {
+        htmlextra: {
+            export: reportPath
+        }
+    }
+}, (err, summary) => {
+    if (err) {
+        console.error("Newman execution error:", err);
+        process.exitCode = 1;
+        return;
+    }
 
-                  console.log("\nExecution completed!");
-                  console.log(`HTML Report: ${reportPath}`);
+    console.log("\nExecution completed!");
+    console.log(`HTML Report: ${reportPath}`);
 
-                  if (summary.run.failures.length > 0) {
-                      console.error(
-                          `Failed assertions/requests: ${summary.run.failures.length}`
-                      );
-                      process.exitCode = 1;
-                  } else {
-                      console.log("All tests passed!");
-                      process.exitCode = 0;
-                  }
-              });
-              NODE
+    if (summary.run.failures.length > 0) {
+        console.error(
+            `Failed assertions/requests: ${summary.run.failures.length}`
+        );
+        process.exitCode = 1;
+    } else {
+        console.log("All tests passed!");
+        process.exitCode = 0;
+    }
+});
+NODE
               ;;
 
             *)
@@ -227,11 +233,11 @@ jobs:
               ;;
           esac
 
-      - name: Upload Newman HTML Report
+      - name: Upload HTML Test Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: api-test-report-${{ github.run_number }}
+          name: postman-api-report-${{ github.run_number }}
           path: reports/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 14
