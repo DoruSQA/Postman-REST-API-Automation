@@ -1,4 +1,5 @@
-name: API Module Tests 
+name: "API Module Tests"
+
 run-name: ${{ inputs.executionName }}
 
 on:
