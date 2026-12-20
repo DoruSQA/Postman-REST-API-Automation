@@ -1,6 +1,8 @@
 
 name: API Module Tests
 
+run-name: ${{ inputs.executionName }}
+
 on:
   workflow_dispatch:
     inputs:
@@ -11,8 +13,21 @@ on:
         options:
           - User Service
           - Product Service
-          - Order Service 
+          - Order Service
           - E2E Workflow
+          - All Tests
+          - Custom Test Case
+
+      customTestCase:
+        description: 'Enter the exact Postman request name (only for Custom Test Case)'
+        required: false
+        type: string
+
+      executionName:
+        description: 'Enter the GitHub Actions run name'
+        required: true
+        default: 'API Module Tests - Test Execution'
+        type: string
 
 jobs:
   api-tests:
@@ -31,14 +46,118 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run ${{ inputs.testSuite }} Tests
-        run: node scripts/run-tests.js "${{ inputs.testSuite }}"
+      - name: Run selected API tests
+        env:
+          TEST_SUITE: ${{ inputs.testSuite }}
+          CUSTOM_TEST_CASE: ${{ inputs.customTestCase }}
+        run: |
+          case "$TEST_SUITE" in
+            "User Service"|"Product Service"|"Order Service"|"E2E Workflow")
+              node scripts/run-tests.js "$TEST_SUITE"
+              ;;
 
-      - name: Upload Newman HTML Report
+            "All Tests")
+              node scripts/run-tests.js "User Service" &&
+              node scripts/run-tests.js "Product Service" &&
+              node scripts/run-tests.js "Order Service" &&
+              node scripts/run-tests.js "E2E Workflow"
+              ;;
+
+            "Custom Test Case")
+              if [[ -z "$CUSTOM_TEST_CASE" ]]; then
+                echo "Error: Please enter a Postman request name."
+                exit 1
+              fi
+
+              node <<'NODE'
+          const newman = require("newman");
+          const fs = require("fs");
+          const path = require("path");
+
+          const ROOT = path.resolve("E-Commerce REST API");
+          const COLLECTION = path.join(ROOT, "ShiftLeft-REST-API.postman_collection.json");
+          const ENVIRONMENT = path.join(ROOT, "QA env.postman_environment.json");
+          const REPORTS = path.resolve("reports");
+
+          const requestName = process.env.CUSTOM_TEST_CASE;
+
+          const collection = JSON.parse(fs.readFileSync(COLLECTION, "utf8"));
+          const environment = JSON.parse(fs.readFileSync(ENVIRONMENT, "utf8"));
+
+          function findRequests(items, matches = []) {
+            for (const item of items || []) {
+              if (item.request && item.name === requestName) {
+                matches.push(item);
+              }
+
+              if (item.item) {
+                findRequests(item.item, matches);
+              }
+            }
+            return matches;
+          }
+
+          const matches = findRequests(collection.item);
+
+          if (matches.length !== 1) {
+            console.error(
+              `Expected exactly one request named "${requestName}", found ${matches.length}.`
+            );
+            process.exit(1);
+          }
+
+          fs.mkdirSync(REPORTS, { recursive: true });
+
+          const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+          const safeName = requestName.replace(/[<>:"/\\|?*\x00-\x1F]/g, "-");
+          const reportPath = path.join(REPORTS, `${safeName}-${timestamp}.html`);
+
+          const filteredCollection = {
+            ...collection,
+            item: matches
+          };
+
+          console.log(`Running custom request: ${requestName}`);
+          console.log(`HTML Report: ${reportPath}`);
+
+          newman.run({
+            collection: filteredCollection,
+            environment,
+            reporters: ["cli", "htmlextra"],
+            reporter: {
+              htmlextra: {
+                export: reportPath
+              }
+            }
+          }, (err, summary) => {
+            if (err) {
+              console.error(err);
+              process.exitCode = 1;
+              return;
+            }
+
+            if (summary.run.failures.length > 0) {
+              console.error(`Failed assertions/requests: ${summary.run.failures.length}`);
+              process.exitCode = 1;
+            } else {
+              console.log("All tests passed!");
+              process.exitCode = 0;
+            }
+          });
+          NODE
+              ;;
+
+            *)
+              echo "Error: Unsupported test suite: $TEST_SUITE"
+              exit 1
+              ;;
+          esac
+
+      - name: Upload Newman HTML Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: api-test-report-${{ inputs.testSuite }}
+          name: api-test-reports
           path: reports/
           if-no-files-found: warn
           retention-days: 30
