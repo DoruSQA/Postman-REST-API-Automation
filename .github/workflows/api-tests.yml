@@ -1,5 +1,5 @@
 
-name: API Module Tests
+name: Postman API Test Execution
 
 run-name: ${{ inputs.executionName }}
 
